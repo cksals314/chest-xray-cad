@@ -1,0 +1,9 @@
+.git
+data
+**/__pycache__
+**/*.pyc
+.venv
+.venv-win
+serving/.venv
+serving/.venv-win
+serving/.env

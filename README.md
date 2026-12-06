@@ -10,6 +10,7 @@ NIH ChestX-ray14의 정면 흉부 X-ray 한 장에서 14개 질환의 확률을 
 | Grad-CAM, 오류 사례 및 API 연동 | [영상 관찰 기록과 API 호출 예제](docs/validation_analysis.md) · [28건의 재추론 비교표](reports/validation/error_case_replay.csv) |
 | 성별·연령·촬영 방향별 성능 | [하위집단 요약](reports/validation/subgroups.csv) · [질환별 표본 수와 AUROC](reports/validation/subgroup_diseases.csv) |
 | 외부 검증 | [CheXpert 평가 코드](src/evaluate_chexpert.py) · [평가 기준과 Domain Shift 분석 계획](docs/validation_analysis.md). 실제 외부 성능은 코호트 확보 후 측정합니다. |
+| 추론 API 및 대시보드 실행 | [Serving 실행 가이드](serving/README.md) |
 
 ## 데이터와 모델
 
@@ -73,12 +74,12 @@ uv pip install -r requirements.txt
 
 모델 학습·보정·운영점 실험 결과를 바탕으로 **검증·XAI 담당자는** Grad-CAM 및 오류 사례 분석, 하위집단 분석, 보정 곡선, 외부 평가 코드와 인계 문서를 작성했습니다. 패키지별 완료 범위와 후속 작업은 [담당 작업 인계 현황](docs/validation_analysis.md#담당-작업-인계-현황)에 있습니다. 최종 제출 시 팀원이 각자의 이름과 실제 기여 범위를 확인해 개인별 기여 요약을 완성해야 합니다.
 
-이 저장소에서 확인할 수 있는 실행 경로는 학습·평가 스크립트와 추론 모듈까지입니다. [Notion 과제 명세](https://nimble-ceder-40b.notion.site/36_-X-ray-CXR-CAD-ffe17efd202c8249ab9e81968b0bb410)의 서비스 통합은 다음 상태입니다.
+이 저장소에는 학습·평가 코드뿐 아니라 실제 모델을 이용한 추론 API와 웹 대시보드도 통합되어 있습니다. `serving/`에 FastAPI 기반 추론 API와 Streamlit 대시보드를 구현했으며, 기존 DenseNet121과 EfficientNet-B0 앙상블, Platt 보정 파라미터 및 OOF 기반 질환별 판정 임계값을 그대로 사용합니다. 실행 방법, API 명세 및 환경 변수는 [Serving 실행 가이드](serving/README.md)를 참고합니다.
 
-| 협업 지점 | 팀 통합 시 확인할 항목 |
+| 협업 지점 | 팀 통합 및 구현 내용 |
 |---|---|
-| API·대시보드 | FastAPI 서버와 Streamlit 앱의 진입점은 현재 저장소에 없습니다. API 담당자는 `GET /health`, `POST /predict`, `/docs`와 PNG/JPEG 요청당 500ms 이내 추론을 검증합니다. 대시보드 담당자는 HTTP 응답의 14개 확률, 탐지 목록, Top-1 CAM을 화면에서 확인합니다. |
-| 배포·테스트 | Dockerfile과 제출용 pytest 모음은 통합 대기 상태입니다. 통합 후 실제 Docker 빌드·실행 명령 및 전처리·multi-hot 인코딩·API 스키마 테스트 결과를 이 문서에 추가합니다. |
+| API·대시보드 | `serving/app/`에 FastAPI 추론 API를 구현했습니다. `GET /health`, `POST /predict`를 제공하며, 14개 질환별 예측 확률, 질환별 임계값에 따른 탐지 결과, Top-1 질환의 Grad-CAM 히트맵을 반환합니다. `serving/dashboard/`의 Streamlit 대시보드에서 이미지 업로드와 결과 확인이 가능합니다. |
+| 배포·테스트 | API와 대시보드의 Dockerfile 및 Docker Compose 설정을 추가했습니다. `serving/tests/`에는 API, Calibration, 실제 체크포인트 추론 및 Grad-CAM 일치 여부를 확인하는 pytest 테스트가 포함되어 있습니다. |
 | 데이터 분할 | 현재 성능표는 NIH 공식 분할 기준입니다. 명세의 환자 단위 85:15 표준안과 분할 구성이 다르므로 제출 시 사용한 분할과 환자 중복 검사 결과를 함께 명시합니다. |
 
 ## 설명 가능 AI 및 오류 분석
@@ -99,7 +100,7 @@ python src/render_error_cases.py --image-dir data/nih_review_images
 
 기본 출력 폴더는 `data/cam_review/`입니다. 개별 오버레이 PNG, 원본과 오버레이를 나란히 배치한 `FP_review.jpg`와 `FN_review.jpg`, 저장 확률과 재추론 확률을 비교하는 `replay.csv`가 생성됩니다. 오류 사례 검토에서는 28건 모두 재추론 판정이 일치했으며 확률의 절대 차이는 중앙값 0.0283, 최댓값 0.4078이었습니다. 검토한 위음성 중에는 어깨 위 배경이나 횡격막 아래에 강한 반응이 나타난 영상이 있었습니다. 사례별 관찰과 라벨 해석의 한계는 [오류 분석 리포트](docs/validation_analysis.md)에 기록했습니다.
 
-**3. API 연동.** 서버 시작 시 `FrozenEnsemble`을 한 번 로드하고 PIL 이미지를 `engine.explain(image)`에 전달합니다. 기본 대상은 앙상블 Top-1 질환입니다. 위음성 사례처럼 특정 질환을 확인할 때는 `engine.explain(image, disease="Mass")`로 지정합니다. 반환값의 `probability`는 앙상블 확률이고, `overlay_base64`는 DenseNet-121의 마지막 합성곱 계층으로 생성한 PNG 오버레이입니다. 응답에는 대상 질환, CAM 모델명, MIME 형식도 포함됩니다. [추론 및 Grad-CAM 모듈](src/cxr_inference.py)
+**3. API 연동.** 실제 추론 API는 `serving/app/main.py`의 FastAPI 서버에서 제공합니다. 서버 시작 시 `serving/app/model_service.py`의 `FrozenModel`이 `src/cxr_inference.py`의 `FrozenEnsemble`을 로드합니다. `POST /predict`는 PNG/JPEG 이미지를 받아 14개 질환별 예측 확률, OOF 기반 질환별 임계값에 따른 탐지 목록, Top-1 질환 및 Grad-CAM 히트맵을 반환합니다. `GET /health`로 서버와 모델 로딩 상태를 확인할 수 있으며, `/docs`에서 API 명세와 직접 호출을 테스트할 수 있습니다. 자세한 실행 방법은 [Serving README](serving/README.md)를 참고합니다.
 
 양성 질환 전체를 시각화할 때는 `engine.explain_positives(image, criterion="YoudenJ")`를 호출합니다. `criterion`에는 `Sensitivity90` 또는 `Specificity90`도 지정할 수 있습니다. 각 항목에는 해당 질환 오버레이와 실제 적용 임계값이 들어가며, 양성이 없으면 빈 목록을 반환합니다. 이 경로는 XAI 명세에 따라 **확률 > 임계값**을 사용합니다. 기존 운영점 평가와 오류 사례표의 경계 규칙은 **확률 ≥ 임계값**입니다.
 
@@ -138,6 +139,7 @@ NIH에서 고정한 모델과 보정값으로 정면 영상만 추론합니다. 
 | `reports/cross_validation/`, `reports/calibration/`, `reports/oof/` | 폴드별 실험 비교, 보정 파라미터, 압축 OOF 예측 |
 | `reports/test_evaluation/`, `reports/operating_points/`, `reports/disease_level_analysis/` | 공식 Test 예측·지표, 임계값, 질환별 분석 |
 | `reports/validation/`, `docs/` | 오류·하위집단 분석 결과표, 실험 보고서와 재현 문서 |
+| `serving/` | FastAPI 추론 API, Streamlit 대시보드, Docker 설정, 테스트 코드 및 실행 가이드 |
 
 ## 데이터 출처와 인용
 
