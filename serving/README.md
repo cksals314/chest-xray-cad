@@ -42,7 +42,8 @@ docker compose up --build
 | POST | `/predict` | 이미지 1장 업로드 후 예측 결과 반환 |
 
 `POST /predict`는 `multipart/form-data`의 `file` 필드로 PNG 또는 JPEG(최대 10MB)를 받습니다.
-형식이 잘못되었거나 용량을 넘으면 400을 반환합니다.
+잘못된 이미지 데이터에는 400, PNG/JPEG 이외의 Content-Type에는 415,
+최대 업로드 용량(10MB)을 초과한 경우에는 413을 반환합니다.
 
 ```bash
 curl -X POST -F "file=@sample.png;type=image/png" http://localhost:8000/predict
