@@ -1,0 +1,5 @@
+.env
+.venv/
+.venv-win/
+__pycache__/
+.pytest_cache/
