@@ -15,6 +15,13 @@ st.set_page_config(page_title="CXR-CAD 판독 보조", layout="wide")
 st.title("흉부 X-ray 판독 보조 대시보드")
 st.caption("⚠️ 교육용 시스템입니다. 실제 임상 진단에 사용할 수 없으며, 최종 판단은 의료 전문가가 합니다.")
 
+def risk_color(p: float) -> str:
+    if p >= 0.5:
+        return "#e53935"  # 빨강
+    if p >= 0.3:
+        return "#fbc02d"  # 노랑
+    return "#43a047"      # 초록
+
 
 def decode_b64_image(data_uri: str) -> Image.Image:
     return Image.open(io.BytesIO(base64.b64decode(data_uri.split(",", 1)[1])))
@@ -68,14 +75,7 @@ if uploaded:
         "prob": list(r["predictions"].values())
     })
 
-    # API의 실제 질환별 임계값 판정 결과 사용
-    detected = set(r["detected_diseases"])
-    df["detected"] = df["disease"].isin(detected)
-
-    df["color"] = df["detected"].map({
-        True: "#e53935",
-        False: "#9e9e9e",
-    })
+    df["color"] = df["prob"].map(risk_color)
 
     chart = (
         alt.Chart(df)
@@ -90,4 +90,4 @@ if uploaded:
     )
 
     st.altair_chart(chart, use_container_width=True)
-    st.caption("빨강: 질환별 임계값 이상 · 회색: 임계값 미만")
+    st.caption("🔴 ≥0.5  🟡 0.3~0.5  🟢 <0.3")
