@@ -1,0 +1,38 @@
+{
+  "diseases": [
+    "Atelectasis",
+    "Cardiomegaly",
+    "Effusion",
+    "Infiltration",
+    "Mass",
+    "Nodule",
+    "Pneumonia",
+    "Pneumothorax",
+    "Consolidation",
+    "Edema",
+    "Emphysema",
+    "Fibrosis",
+    "Pleural_Thickening",
+    "Hernia"
+  ],
+  "log_pos_weight": [
+    2.2459891807669448,
+    3.9057585505919015,
+    2.1963773154816377,
+    1.6635555414341832,
+    3.0179186343406204,
+    2.8552096341056816,
+    4.582635061696771,
+    3.459828747731863,
+    3.3788838908999175,
+    4.123734257488989,
+    4.091071467283888,
+    4.221914643012209,
+    3.6267999944268596,
+    6.417786285795077
+  ],
+  "temperatures": {
+    "densenet121": 1.0876244655796292,
+    "efficientnet_b0": 1.0505417736908618
+  }
+}

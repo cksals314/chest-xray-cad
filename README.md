@@ -1,4 +1,4 @@
-# 흉부 X-ray 다중 질환 판독 보조 시스템 (CXR-CAD)
+﻿# 흉부 X-ray 다중 질환 판독 보조 시스템 (CXR-CAD)
 
 NIH ChestX-ray14의 정면 흉부 X-ray 한 장에서 14개 질환의 확률을 각각 예측하는 다중 라벨 분류 프로젝트입니다. ImageNet으로 사전 학습한 DenseNet-121과 EfficientNet-B0의 예측 확률을 보정한 뒤 평균하여 최종 점수를 계산합니다.
 
@@ -9,7 +9,7 @@ NIH ChestX-ray14의 정면 흉부 X-ray 한 장에서 14개 질환의 확률을 
 | 학습 실험과 NIH 공식 Test 성능 | [실험 리포트](docs/experiment_report.md) · [테스트 성능표](reports/test_evaluation/test_summary.csv) |
 | Grad-CAM, 오류 사례 및 API 연동 | [영상 관찰 기록과 API 호출 예제](docs/validation_analysis.md) · [28건의 재추론 비교표](reports/validation/error_case_replay.csv) |
 | 성별·연령·촬영 방향별 성능 | [하위집단 요약](reports/validation/subgroups.csv) · [질환별 표본 수와 AUROC](reports/validation/subgroup_diseases.csv) |
-| 외부 검증 | [CheXpert 평가 코드](src/evaluate_chexpert.py) · [평가 기준과 Domain Shift 분석 계획](docs/validation_analysis.md). 실제 외부 성능은 코호트 확보 후 측정합니다. |
+| 외부 검증 | [CheXpert 평가 코드](src/evaluate_chexpert.py) · [평가 기준과 Domain Shift 분석](docs/validation_analysis.md). [실측 결과](reports/validation/chexpert_macro.csv)에서 공통 5개 소견의 평균을 확인합니다. |
 
 ## 데이터와 모델
 
@@ -67,7 +67,7 @@ uv pip install -r requirements.txt
 | 3. NIH 내부 평가·운영점 | 전체 Test 영상과 NIH 메타데이터·목록이 있으면 `python src/evaluate_test.py --models densenet121 efficientnet_b0`로 추론합니다. 저장소의 공개 예측으로 운영점과 질환별 지표만 재생성하려면 `python src/operating_points.py`, `python src/analyze_disease_metrics.py`를 순서대로 실행합니다. | [Test 지표](reports/test_evaluation/test_summary.csv)의 앙상블 Platt 행과 [고정 임계값의 Test 결과](reports/operating_points/test_operating_points.csv)를 확인합니다. |
 | 4. 오류 사례·하위집단·확률 보정 | 팀의 `data/test_predictions_with_metadata.csv`를 배치한 뒤 `python src/analyze_test_groups.py`, `python src/plot_reliability.py`를 실행합니다. | [선정 사례 28건](reports/validation/error_cases.csv), [하위집단별 격차](reports/validation/subgroup_gaps.csv), [질환별 보정 곡선](reports/validation/reliability.png)을 확인합니다. |
 | 5. Grad-CAM | 사례표에 있는 PNG를 준비해 `python src/render_error_cases.py --image-dir data/nih_review_images`를 실행합니다. 분석 모듈을 서비스에서 호출하는 방법은 다음 절에 있습니다. | `data/cam_review/`의 FP·FN 대조 이미지와 `replay.csv`를 열어 원본·오버레이·재추론 결과를 대조합니다. |
-| 6. 외부 평가 | CheXpert 공식 검증 영상 및 라벨 확보 후 아래 **외부 검증** 절의 명령을 실행합니다. | `reports/validation/`에 생성되는 `chexpert_diseases.csv`, `chexpert_macro.csv`, `domain_shift.md`를 함께 검토합니다. 현재 실제 외부 성능은 미측정입니다. |
+| 6. 외부 평가 | CheXpert 공식 검증 영상 및 라벨 확보 후 아래 **외부 검증** 절의 명령을 실행합니다. | `reports/validation/`에 생성되는 `chexpert_diseases.csv`, `chexpert_macro.csv`, `domain_shift.md`를 함께 검토합니다. 정면 영상 202장의 평가를 완료했습니다. |
 
 ### 팀 기여 범위와 통합 상태
 
@@ -117,15 +117,15 @@ python src/render_error_cases.py --image-dir data/nih_review_images
 
 ## 외부 검증 (External Validation)
 
-**현재 상태는 평가 코드와 합성 입력 검증 완료, 실제 CheXpert 성능 미측정입니다.** CheXpert-v1.0-small의 공식 `valid.csv`와 해당 영상을 확보한 뒤 실행합니다. `--image-root`는 CSV의 `Path` 값을 이어 붙였을 때 실제 영상 파일에 도달하는 상위 폴더입니다. [CheXpert 공식 배포처](https://aimi.stanford.edu/datasets/chexpert-chest-x-rays)
+**CheXpert 검증 환자 200명의 정면 영상 202장에서 평균 AUROC 0.8432, AUPRC 0.6789를 기록했습니다.** 로컬 배치에서는 원본 라벨 파일 `data/CheXpert/.csv`의 Path 앞부분 `CheXpert-v1.0-small/valid/`만 제거한 `valid_local.csv`를 사용합니다. `--image-root`는 CSV의 `Path` 값을 이어 붙였을 때 실제 영상 파일에 도달하는 상위 폴더입니다. [CheXpert 공식 배포처](https://aimi.stanford.edu/datasets/chexpert-chest-x-rays)
 
 ```bash
-python src/evaluate_chexpert.py --csv data/external/CheXpert-v1.0-small/valid.csv --image-root data/external
+python src/evaluate_chexpert.py --csv data/CheXpert/valid_local.csv --image-root data/CheXpert
 ```
 
 NIH에서 고정한 모델과 보정값으로 정면 영상만 추론합니다. 공통 소견은 Atelectasis, Cardiomegaly, Consolidation, Edema, Effusion이며 NIH의 Effusion은 CheXpert의 Pleural Effusion에 대응합니다. 소견별로 불확실·결측 라벨을 제외하고 비교 가능한 동일 질환 집합에서 평균을 구합니다. 이 5개 소견의 **NIH 내부 기준**은 AUROC 0.8122, AUPRC 0.2956입니다.
 
-실행하면 `reports/validation/chexpert_diseases.csv`에 소견별 표본 수·유병률·성능이, `chexpert_macro.csv`에 평균 성능과 **외부 − 내부** 차이가 기록됩니다. 촬영 조건, 환자군·유병률, 라벨 정의의 차이는 이 결과를 바탕으로 검토합니다. [외부 평가 구현](src/evaluate_chexpert.py) · [Domain Shift 검토 항목](docs/validation_analysis.md)
+실행하면 `reports/validation/chexpert_diseases.csv`에 소견별 표본 수·유병률·성능이, `chexpert_macro.csv`에 평균 성능과 **외부 − 내부** 차이가 기록됩니다. 촬영 조건, 환자군·유병률, 라벨 정의의 차이는 이 결과를 바탕으로 검토합니다. [외부 평가 구현](src/evaluate_chexpert.py) · [Domain Shift 실측 결과](reports/validation/domain_shift.md)
 
 ## 저장소 구성
 

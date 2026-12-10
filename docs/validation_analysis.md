@@ -2,7 +2,7 @@
 
 ## 담당 작업 인계 현황
 
-2026-12-01 기준, NIH 분석은 실제 Test 예측과 사례 영상으로 검증했다. 외부 검증은 평가 코드와 합성 입력을 사용한 실행 검증까지 마쳤다. 아래 상태는 이 저장소에서 확인할 수 있는 산출물을 기준으로 한다.
+2026-12-10 기준, NIH 분석은 실제 Test 예측과 사례 영상으로 검증했다. 외부 검증은 CheXpert 실제 정면 영상 202장에 수행했다. 아래 상태는 이 저장소에서 확인할 수 있는 산출물을 기준으로 한다.
 
 | WBS | 구현 및 검증한 부분 | 남은 작업 또는 인계 사항 |
 |---|---|---|
@@ -11,9 +11,9 @@
 | 1.3 API 인계 | 호출 예제, 대상 질환, 확률, 모델명, Base64 PNG 형식을 제공한다. | FastAPI 담당자가 실제 요청·응답에 연결하고 대시보드 표시와 장당 500ms 기준을 확인해야 한다. |
 | 2.1 메타데이터 결합 검증 | 팀에서 제공한 결합 CSV 25,596행을 공개 예측과 대조해 ID, 라벨, 예측값을 검증했다. | 결합 CSV는 로컬 입력이므로 새 작업 환경에는 별도 배치한다. |
 | 2.2 하위집단 분석 | 성별·연령·PA/AP별 평균 및 질환별 AUROC, 표본 수, 절대 격차 0.10 이상인 사례를 분석했다. | Hernia의 연령 격차는 아래 양성 표본 수와 함께 해석한다. |
-| 3.1 외부 코호트 | CheXpert 정면 영상, 공통 5개 소견, 불확실·결측 제외 규칙을 정의했다. | 공식 검증 영상과 `valid.csv` 확보가 남았다. |
-| 3.2 외부 추론 | 고정 모델의 배치 추론, 동일 소견 기준 내부·외부 지표 및 차이 계산을 구현하고 합성 입력으로 검증했다. | 실제 CheXpert AUROC·AUPRC와 내부 대비 변화량은 미측정이다. |
-| 3.3 Domain Shift | 실제 평가 시 촬영 방향, 유병률, 라벨 처리에 따른 차이를 집계해 보고서를 생성하도록 구현했다. | 외부 결과를 바탕으로 가설별 근거와 한계를 해석해야 한다. |
+| 3.1 외부 코호트 | CheXpert 정면 영상, 공통 5개 소견, 불확실·결측 제외 규칙을 정의했다. | 라벨 234행을 영상에 대조해 측면 32장을 제외했다. |
+| 3.2 외부 추론 | 고정 모델의 배치 추론, 동일 소견 기준 내부·외부 지표 및 차이 계산을 구현하고 합성 입력으로 검증했다. | 외부 평균 AUROC 0.8432, AUPRC 0.6789를 기록했다. |
+| 3.3 Domain Shift | 실제 평가 시 촬영 방향, 유병률, 라벨 처리에 따른 차이를 집계해 보고서를 생성하도록 구현했다. | [실제 코호트 비교표](../reports/validation/domain_shift.md)에 세 가지 차이와 해석 범위를 기록했다. |
 
 추가로 NIH Test의 보정 전·Temperature·Platt 예측에 대해 14개 질환별 Reliability Diagram을 생성했다. 15개 구간에서 다시 계산한 42개 ECE와 기존 값의 최대 절대 차이는 3.2×10⁻¹² 미만이었다. 스크리닝·확진 보조 운영점의 선택 근거와 Test 결과는 README에 정리했다. [보정 그래프](../reports/validation/reliability.png) · [구간별 통계](../reports/validation/reliability_bins.csv) · [운영점 선택 근거](../README.md#용도별-운영점-선택)
 
@@ -74,15 +74,13 @@ python src/render_error_cases.py --image-dir data/nih_review_images
 외부 코호트는 CheXpert v1.0-small의 공식 valid.csv에 포함된 정면 영상으로 정했다. 모델·보정은 NIH 값을 고정한다. 공통 평가 소견은 Atelectasis, Cardiomegaly, Consolidation, Edema, Effusion이며 마지막 항목은 Pleural Effusion에 대응한다. 다른 NIH 소견은 이번 비교에서 제외한다. 각 소견에서 0·1만 평가하고 불확실 라벨과 결측은 개별 제외한다. 내부와 외부에 모두 양성·음성이 있는 동일 소견 집합으로 평균을 낸다. 경로 누락이나 중복은 실행 오류로 보고한다.
 
 ```bash
-python src/evaluate_chexpert.py --csv data/external/CheXpert-v1.0-small/valid.csv --image-root data/external
+python src/evaluate_chexpert.py --csv data/CheXpert/valid_local.csv --image-root data/CheXpert
 ```
 
-다섯 소견의 NIH 기준은 AUROC 0.8122, AUPRC 0.2956이다. 외부 코호트 확보 후 생성되는 chexpert_diseases.csv와 chexpert_macro.csv에는 외부−내부 차이가 기록된다. 합성 입력으로 정면 필터링, 불확실 라벨 제외, 체크포인트 추론, 동일 소견 평균 계산을 검증했다. 실제 외부 영상·라벨이 없어 외부 지표는 미측정이다. [Stanford 공식 배포처](https://aimi.stanford.edu/datasets/chexpert-chest-x-rays)
+다섯 소견의 NIH 기준은 AUROC 0.8122, AUPRC 0.2956이다. CheXpert 검증 환자 200명의 정면 영상 202장에 같은 모델을 적용해 각각 0.8432와 0.6789를 얻었다. 불확실·결측 라벨 제외와 추론 실패는 모두 0건이다. [소견별 결과](../reports/validation/chexpert_diseases.csv) · [평균 결과](../reports/validation/chexpert_macro.csv)
 
-|검토할 차이|현재 근거와 외부 검증 시 확인할 내용|
-|---|---|
-|촬영 방향·촬영 조건|NIH 내부에서도 PA와 AP의 평균 AUROC 차이는 0.0181이다. 외부 코호트의 AP/PA 구성과 방향별 결과를 확인한다. 장비 정보가 없으면 장비 효과를 별도로 추정하기 어렵다.|
-|환자 구성·유병률|NIH의 연령별 Hernia 양성 수처럼 소견별 표본 구성이 크게 다를 수 있다. 공통 5개 소견의 내부·외부 유병률과 양성 수를 AUPRC 변화와 함께 검토한다.|
-|라벨 정의·판독 방식|NIH는 판독문에서 자동 추출한 라벨을 사용하고 CheXpert는 불확실성 라벨과 전문가 판독 평가 자료를 제공한다. 실제 평가 파일의 소견별 제외 수와 Effusion 매핑이 비교 가능한 범위를 기록한다. [CheXpert 연구 설명](https://stanfordmlgroup.github.io/competitions/chexpert/)|
+- 촬영 방향은 CheXpert에서 AP 169장(83.7%), PA 33장으로 NIH Test의 AP 비중(56.6%)보다 AP에 치우쳤다. CheXpert PA에는 Consolidation 양성이 없어 해당 하위집단 AUROC를 계산할 수 없다.
+- 다섯 소견 모두 외부 양성률이 높았다. Cardiomegaly는 양성률이 4.2%에서 32.7%로 높아졌고 AUPRC는 0.3981 증가했지만 AUROC는 0.0735 감소했다. 양성률에 영향을 받는 AUPRC의 증가만으로 판별력이 개선됐다고 결론 내리기 어렵다.
+- 라벨 정의는 NIH Effusion을 CheXpert Pleural Effusion에 대응시켰다. 다섯 소견에서 라벨 제외로 인한 표본 손실은 없었다. 데이터셋 간 판독 기준 차이가 성능에 미친 효과는 이 비교만으로 분리할 수 없다.
 
-같은 외부 평가 명령은 결과 폴더에 `domain_shift.md`도 생성한다. 보고서는 실제 추론 점수를 사용해 AP/PA별 내부·외부 AUROC, 소견별 유병률과 평균 정밀도 변화, 불확실·결측 라벨로 제외한 건수를 제시한다. 방향별 NIH 기준에는 저장소의 `reports/validation/subgroup_diseases.csv`를 사용한다. 실제 CheXpert 파일 확보 전에는 외부 점수와 격차 원인에 대한 실증적 결론을 유보한다.
+[촬영 방향·유병률·라벨별 실측 보고서](../reports/validation/domain_shift.md)
