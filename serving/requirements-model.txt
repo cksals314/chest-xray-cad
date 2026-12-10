@@ -1,0 +1,5 @@
+# 실제 모델(MODEL_BACKEND=ensemble | frozen)용. CPU 빌드는 아래 index를 사용:
+#   pip install -r requirements-model.txt --extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+torchvision>=0.17
+pandas>=2.0   # src/cxr_inference.py 가 CSV 로딩에 사용
