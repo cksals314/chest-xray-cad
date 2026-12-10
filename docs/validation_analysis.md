@@ -12,7 +12,7 @@
 | 2.1 메타데이터 결합 검증 | 팀에서 제공한 결합 CSV 25,596행을 공개 예측과 대조해 ID, 라벨, 예측값을 검증했다. | 결합 CSV는 로컬 입력이므로 새 작업 환경에는 별도 배치한다. |
 | 2.2 하위집단 분석 | 성별·연령·PA/AP별 평균 및 질환별 AUROC, 표본 수, 절대 격차 0.10 이상인 사례를 분석했다. | Hernia의 연령 격차는 아래 양성 표본 수와 함께 해석한다. |
 | 3.1 외부 코호트 | CheXpert 정면 영상, 공통 5개 소견, 불확실·결측 제외 규칙을 정의했다. | 라벨 234행을 영상에 대조해 측면 32장을 제외했다. |
-| 3.2 외부 추론 | 고정 모델의 배치 추론, 동일 소견 기준 내부·외부 지표 및 차이 계산을 구현하고 합성 입력으로 검증했다. | 외부 평균 AUROC 0.8432, AUPRC 0.6789를 기록했다. |
+| 3.2 외부 추론 | 실제 CheXpert 정면 영상에서 Platt와 가중치 오프셋 제거 후 Temperature Scaling을 비교했다. | 개선 방식의 외부 AUROC는 0.8417, AUPRC는 0.6733이며 ECE 0.2077은 목표 0.10을 초과했다. |
 | 3.3 Domain Shift | 실제 평가 시 촬영 방향, 유병률, 라벨 처리에 따른 차이를 집계해 보고서를 생성하도록 구현했다. | [실제 코호트 비교표](../reports/validation/domain_shift.md)에 세 가지 차이와 해석 범위를 기록했다. |
 
 추가로 NIH Test의 보정 전·Temperature·Platt 예측에 대해 14개 질환별 Reliability Diagram을 생성했다. 15개 구간에서 다시 계산한 42개 ECE와 기존 값의 최대 절대 차이는 3.2×10⁻¹² 미만이었다. 스크리닝·확진 보조 운영점의 선택 근거와 Test 결과는 README에 정리했다. [보정 그래프](../reports/validation/reliability.png) · [구간별 통계](../reports/validation/reliability_bins.csv) · [운영점 선택 근거](../README.md#용도별-운영점-선택)
@@ -20,6 +20,8 @@
 NIH 결과는 Test 영상 단위이며, 기준 모델은 DenseNet-121과 EfficientNet-B0의 질환별 Platt 확률을 평균한 앙상블이다. TTA와 CLAHE는 끈다.
 
 ## 1.1–1.3 Grad-CAM, 오류 검토 및 API 인계
+ 
+
 
 질환별 OOF Youden J 기준에서 확률이 임계값 이상이면 양성으로 판정한다. 각 질환에서 가장 높은 확률의 위양성 1장과 가장 낮은 확률의 위음성 1장을 골랐다. 이 극단 사례 표본은 전체 오류 양상의 빈도를 추정하기에 적합하지 않다. 전체 건수와 28개 사례의 ID·라벨·점수·임계값은 [오류 집계](../reports/validation/error_counts.csv)와 [사례표](../reports/validation/error_cases.csv)에 있다.
 
@@ -77,10 +79,49 @@ python src/render_error_cases.py --image-dir data/nih_review_images
 python src/evaluate_chexpert.py --csv data/CheXpert/valid_local.csv --image-root data/CheXpert
 ```
 
-다섯 소견의 NIH 기준은 AUROC 0.8122, AUPRC 0.2956이다. CheXpert 검증 환자 200명의 정면 영상 202장에 같은 모델을 적용해 각각 0.8432와 0.6789를 얻었다. 불확실·결측 라벨 제외와 추론 실패는 모두 0건이다. [소견별 결과](../reports/validation/chexpert_diseases.csv) · [평균 결과](../reports/validation/chexpert_macro.csv)
+이 명령은 서비스 기준인 Platt 앙상블의 소견별·평균 AUROC와 AUPRC를 저장한다. CheXpert 검증 영상 234장에서 측면 32장을 제외했고, 남은 정면 영상 202장(환자 200명)에서 다섯 소견의 불확실·결측 라벨 제외와 추론 실패는 모두 0건이었다. [Platt 소견별 결과](../reports/validation/chexpert_diseases.csv) · [Platt 평균 결과](../reports/validation/chexpert_macro.csv)
+
+### 외부 보정 재검증
+
+같은 두 백본에서 보정 방법만 바꿔 비교했다. 개선 방식은 NIH Train/Val에서 구한 질환별 가중치 오프셋과 모델별 온도를 고정해 두 코호트에 적용했다. CheXpert 라벨은 성능 계산에만 사용했다. 아래 AUROC, AUPRC(평균 정밀도), ECE(등간격 15구간)는 공통 5개 소견 각각에서 계산한 뒤 동일 가중치로 평균했다.
+
+| 보정 방법 | 평가 대상 | AUROC | AUPRC | ECE |
+|---|---|---:|---:|---:|
+| Platt | NIH Test | 0.8122 | 0.2956 | 0.0102 |
+| Platt | CheXpert | 0.8432 | 0.6789 | 0.2168 |
+| 오프셋 제거 후 Temperature Scaling | NIH Test | 0.8120 | 0.2953 | 0.0107 |
+| 오프셋 제거 후 Temperature Scaling | CheXpert | 0.8417 | 0.6733 | 0.2077 |
+
+개선 방식에서 **외부 − 내부** 차이는 AUROC +0.0297, AUPRC +0.3780, ECE +0.1970이었다. 같은 CheXpert 영상에서 Platt와 비교하면 ECE는 0.0091 낮아졌고 AUROC와 AUPRC는 각각 0.0015, 0.0056 낮아졌다. 두 방식 모두 외부 ECE가 0.10을 넘으므로 NIH에서 달성한 확률 보정 목표는 이 코호트에서 재현되지 않았다. 다음 촬영 방향·유병률·라벨 비교 중 소견별 성능 차이는 Platt 결과를 기준으로 한다.
 
 - 촬영 방향은 CheXpert에서 AP 169장(83.7%), PA 33장으로 NIH Test의 AP 비중(56.6%)보다 AP에 치우쳤다. CheXpert PA에는 Consolidation 양성이 없어 해당 하위집단 AUROC를 계산할 수 없다.
 - 다섯 소견 모두 외부 양성률이 높았다. Cardiomegaly는 양성률이 4.2%에서 32.7%로 높아졌고 AUPRC는 0.3981 증가했지만 AUROC는 0.0735 감소했다. 양성률에 영향을 받는 AUPRC의 증가만으로 판별력이 개선됐다고 결론 내리기 어렵다.
 - 라벨 정의는 NIH Effusion을 CheXpert Pleural Effusion에 대응시켰다. 다섯 소견에서 라벨 제외로 인한 표본 손실은 없었다. 데이터셋 간 판독 기준 차이가 성능에 미친 효과는 이 비교만으로 분리할 수 없다.
 
 [촬영 방향·유병률·라벨별 실측 보고서](../reports/validation/domain_shift.md)
+
+## Temperature Scaling 원인 분석
+
+NIH Test에서 보정 전 평균 확률은 0.3880, 실제 평균 양성률은 0.0754였다. OOF 음의 로그우도(NLL)를 최소화한 기존 온도는 DenseNet-121 1.1611, EfficientNet-B0 1.2291이다. 두 모델에서 온도가 1보다 커 낮은 점수가 0.5 쪽으로 이동했고, 앙상블 평균 확률은 0.3938로 높아졌다. OOF 적합 NLL은 각각 0.4280→0.4254, 0.4645→0.4596으로 개선됐지만 NIH Test ECE는 0.3126→0.3184로 증가했다.
+
+학습에 사용한 양성 가중치 w = 음성 수 / 양성 수는 BCE의 이상적인 최적 로짓에 log(w)만큼의 오프셋을 더한다. 질환별 가중치의 영향을 제거한 뒤 모델당 온도 하나를 OOF NLL로 적합했다. 추론식은 sigmoid((z − log(w)) / T)이며 두 모델의 확률을 평균한다. 최종 온도는 각각 1.0876, 1.0505이다.
+
+| 방법 | 환자 분리 OOF ECE | NIH Test ECE |
+|---|---:|---:|
+| 보정 전 | 0.24543 | 0.31258 |
+| 기존 Temperature Scaling | 0.25771 | 0.31839 |
+| 가중치 오프셋만 제거 | 0.00499 | 0.01152 |
+| 오프셋 제거 + Temperature Scaling | 0.00621 | 0.01146 |
+
+**온도만 사용하는 방법의 한계.** 양의 온도로 나누면 양의 로짓은 계속 양수이고 그 확률은 최소 0.5다. 각 질환에서 각 모델의 양의 로짓 비율에 0.5를 곱해 평균하면 앙상블 평균 예측 확률의 하한이 된다. ECE는 평균 예측 확률과 실제 양성률 차이의 절댓값 이상이므로, 이 하한에서 양성률을 뺀 값과 0 중 큰 값이 질환 ECE의 하한이다. 현재 두 모델의 고정된 NIH Test 점수에서 14개 질환 평균 하한은 **0.10867**이다. 이 계산은 성능 한계에 대한 사후 진단이다.
+
+**누수 통제와 해석 범위.** NIH Train/Val 86,524장(28,008명)의 기존 OOF 로짓만 사용했다. 각 백본의 검증 폴드 내부를 환자 기준 두 그룹으로 나눠 한쪽에서 온도를 적합하고 다른 쪽을 평가한 뒤 역할을 바꿨다. 백본의 기존 체크포인트 선정에는 원 프로젝트의 교차검증 절차가 적용됐으므로 이는 보정기의 교차검증이다. 오프셋에는 해당 백본의 학습 폴드에서 계산한 가중치를 사용했다. 최종 온도는 전체 OOF로 적합했고, 최종 백본의 오프셋은 전체 Train/Val 라벨로 계산했다. 이후 기존 Test 원시 확률에서 로짓을 복원해 고정 파라미터를 적용했다. 이 Test 분할의 과거 성능은 이미 알려져 있었으므로 이번 결과는 후향적 재평가다.
+
+NIH Test 14개 질환에서 개선 방식의 평균 AUROC는 0.8084, AUPRC는 0.2740이었다. 평균 ECE는 오프셋만 제거했을 때 이미 0.01152였고 온도를 추가하면 0.01146이었다. 따라서 목표 0.10 달성에 가장 크게 기여한 단계는 가중치 오프셋 제거다. 서비스와 운영점의 기준 보정법은 Platt다.
+
+```bash
+python src/validate_weighted_temperature.py
+python src/replay_weighted_temperature.py
+```
+
+원본 Test 영상으로 실행할 때는 기존 evaluate_test.py 명령에 `--weighted-temperature-params reports/weighted_temperature/parameters.json`을 추가하면 원본 방향 결과에 새 비교 행이 포함된다. [OOF 폴드별 수치](../reports/weighted_temperature/oof_summary.csv) · [Test 방법별 수치](../reports/weighted_temperature/test_summary.csv) · [Test 질환별 수치](../reports/weighted_temperature/test_diseases.csv) · [온도 단독 하한](../reports/weighted_temperature/test_temperature_bound.csv)
