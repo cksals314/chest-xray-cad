@@ -1,6 +1,6 @@
 ﻿# 흉부 X-ray 다중 질환 판독 보조 시스템 (CXR-CAD)
 
-![흉부 X-ray의 Grad-CAM과 질환별 예측 점수를 보여주는 CXR-CAD 대시보드](serving/docs/dashboard_thumbnail.png)
+![흉부 X-ray의 Grad-CAM과 질환별 예측 점수를 보여주는 CXR-CAD 대시보드](serving/docs/dashboard_gradcam.png)
 
 NIH ChestX-ray14의 정면 흉부 X-ray 한 장에서 14개 질환의 확률을 각각 예측하는 다중 라벨 분류 프로젝트입니다. ImageNet으로 사전 학습한 DenseNet-121과 EfficientNet-B0의 예측 확률을 보정한 뒤 평균하여 최종 점수를 계산합니다.
 
