@@ -1,93 +1,167 @@
-"""Streamlit 대시보드. 모델(.pth)을 직접 로드하지 않고 API와 HTTP로만 통신한다."""
+"""Review a chest X-ray and its model scores from the CXR-CAD API."""
+
 import base64
 import io
+import json
 import os
+from html import escape
+from pathlib import Path
+from string import Template
 
-import altair as alt
-import pandas as pd
 import requests
 import streamlit as st
 from PIL import Image
 
-API_URL = os.getenv("API_URL", "http://localhost:8000")
-
-st.set_page_config(page_title="CXR-CAD 판독 보조", layout="wide")
-st.title("흉부 X-ray 판독 보조 대시보드")
-st.caption("⚠️ 교육용 시스템입니다. 실제 임상 진단에 사용할 수 없으며, 최종 판단은 의료 전문가가 합니다.")
-
-def risk_color(p: float) -> str:
-    if p >= 0.5:
-        return "#e53935"  # 빨강
-    if p >= 0.3:
-        return "#fbc02d"  # 노랑
-    return "#43a047"      # 초록
+API_URL = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
+ASSETS = Path(__file__).parent
 
 
-def decode_b64_image(data_uri: str) -> Image.Image:
-    return Image.open(io.BytesIO(base64.b64decode(data_uri.split(",", 1)[1])))
-
-
-with st.sidebar:
-    st.write(f"API: `{API_URL}`")
+def api_status() -> tuple[str, str]:
     try:
-        h = requests.get(f"{API_URL}/health", timeout=3).json()
-        if h["model_loaded"]:
-            st.success(f"서버 정상 · 모델 {h['model_version']}")
-        else:
-            st.error("모델 미로드")
-    except requests.RequestException:
-        st.error("API 서버에 연결할 수 없습니다.")
+        response = requests.get(f"{API_URL}/health", timeout=3)
+        response.raise_for_status()
+        health = response.json()
+    except (requests.RequestException, ValueError):
+        return "offline", "API offline"
+    if not health.get("model_loaded"):
+        return "offline", "Model unavailable"
+    return "online", f"API online · Model {health['model_version']}"
 
-uploaded = st.file_uploader("흉부 X-ray 업로드 (PNG/JPEG)", type=["png", "jpg", "jpeg"])
 
-if uploaded:
-    with st.spinner("분석 중..."):
-        try:
-            resp = requests.post(
-                f"{API_URL}/predict",
-                files={"file": (uploaded.name, uploaded.getvalue(), uploaded.type)},
-                timeout=30,
-            )
-        except requests.RequestException as e:
-            st.error(f"API 요청 실패: {e}")
-            st.stop()
-
-    if resp.status_code != 200:
-        st.error(f"오류 ({resp.status_code}): {resp.json().get('detail', resp.text)}")
-        st.stop()
-
-    r = resp.json()
-    left, right = st.columns(2)
-    left.subheader("원본")
-    left.image(Image.open(uploaded), use_container_width=True)
-    right.subheader(f"Grad-CAM ({r['top1_disease']})")
-    right.image(decode_b64_image(r["gradcam_heatmap"]), use_container_width=True)
-
-    st.subheader("탐지 결과")
-    if r["detected_diseases"]:
-        st.markdown(" ".join(f":red-background[**{d}**]" for d in r["detected_diseases"]))
-    else:
-        st.info("임계값 이상으로 탐지된 질환이 없습니다.")
-    st.caption(f"Top-1: {r['top1_disease']} ({r['top1_probability']:.3f}) · 추론 {r['inference_time_ms']}ms")
-
-    df = pd.DataFrame({
-        "disease": list(r["predictions"]),
-        "prob": list(r["predictions"].values())
-    })
-
-    df["color"] = df["prob"].map(risk_color)
-
-    chart = (
-        alt.Chart(df)
-        .mark_bar()
-        .encode(
-            x=alt.X("prob:Q", scale=alt.Scale(domain=[0, 1]), title="확률"),
-            y=alt.Y("disease:N", sort="-x", title=None),
-            color=alt.Color("color:N", scale=None, legend=None),
-            tooltip=["disease", alt.Tooltip("prob:Q", format=".3f")],
+def request_prediction(uploaded):
+    try:
+        response = requests.post(
+            f"{API_URL}/predict",
+            files={"file": (uploaded.name, uploaded.getvalue(), uploaded.type)},
+            timeout=30,
         )
-        .properties(height=400)
-    )
+    except requests.RequestException:
+        st.error("Cannot reach the API. Check the connection and try again.")
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        st.error(f"The API response was not valid JSON (HTTP {response.status_code}).")
+        return None
+    if response.status_code != 200:
+        st.error(
+            f"Prediction failed (HTTP {response.status_code}): {body.get('detail', 'Unknown error')}"
+        )
+        return None
+    return body
 
-    st.altair_chart(chart, use_container_width=True)
-    st.caption("🔴 ≥0.5  🟡 0.3~0.5  🟢 <0.3")
+
+def preview_uri(uploaded) -> tuple[str, tuple[int, int]]:
+    """Limit browser memory use and strip metadata from the displayed image."""
+    with Image.open(io.BytesIO(uploaded.getvalue())) as image:
+        image.thumbnail((2048, 2048))
+        preview = image.convert("RGB")
+        preview.info.clear()
+        output = io.BytesIO()
+        preview.save(output, format="PNG")
+    uri = "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+    return uri, preview.size
+
+
+def score_row(name: str, score: float, detected: bool) -> str:
+    badge = '<span class="tag">Detected</span>' if detected else ""
+    return f"""
+    <div class="score-row">
+      <span>{escape(name)}</span>{badge}
+      <meter min="0" max="1" value="{score}" aria-label="{escape(name)}"></meter>
+      <strong title="{score:.4f}">{score:.1%}</strong>
+    </div>"""
+
+
+def show_result(uploaded, result):
+    scores = sorted(result["predictions"].items(), key=lambda item: item[1], reverse=True)
+    detected = result["detected_diseases"]
+    rows = "".join(score_row(name, float(score), name in detected) for name, score in scores)
+    findings = ", ".join(escape(name) for name, _ in scores if name in detected)
+    report = {
+        key: result[key]
+        for key in (
+            "predictions",
+            "detected_diseases",
+            "top1_disease",
+            "top1_probability",
+            "inference_time_ms",
+        )
+    }
+    original, size = preview_uri(uploaded)
+    heatmap = result.get("gradcam_heatmap") or ""
+    has_overlay = heatmap.startswith("data:image/png;base64,")
+    template = Template((ASSETS / "viewer.html").read_text(encoding="utf-8"))
+    st.html(
+        template.substitute(
+            original=original,
+            image_aspect=size[0] / size[1],
+            original_hidden=" hidden" if has_overlay else "",
+            original_active="false" if has_overlay else "true",
+            overlay_layer=(
+                f'<img class="overlay" src="{escape(heatmap)}" alt="Grad-CAM overlay">'
+                if has_overlay
+                else ""
+            ),
+            overlay_active="true" if has_overlay else "false",
+            overlay_disabled="" if has_overlay else " disabled",
+            overlay_description=(
+                f"{escape(result['top1_disease'])} · Highest score"
+                if has_overlay
+                else "Overlay unavailable"
+            ),
+            caption="Grad-CAM overlay" if has_overlay else "Original X-ray",
+            highest=escape(result["top1_disease"]),
+            probability=f"{result['top1_probability']:.1%}",
+            findings=findings or "No findings met their detection thresholds.",
+            count=len(detected),
+            total=len(scores),
+            rows=rows,
+            elapsed=int(result["inference_time_ms"]),
+            report=base64.b64encode(json.dumps(report, indent=2).encode()).decode("ascii"),
+        )
+    )
+    # Only the bundled viewer controls run as JavaScript. API data stays in sanitized HTML.
+    script = (ASSETS / "viewer.js").read_text(encoding="utf-8")
+    st.html(f"<script>{script}</script>", unsafe_allow_javascript=True)
+
+
+def reset_upload():
+    st.session_state.scan_id += 1
+
+
+def main():
+    st.set_page_config(page_title="CXR-CAD | Chest X-ray Review", layout="wide")
+    st.html(ASSETS / "dashboard.css")
+    status, message = api_status()
+    st.html(f"""
+        <header class="toolbar">
+          <strong class="brand"><i></i>CXR-CAD</strong>
+          <span class="active-page">X-rays</span>
+          <details class="help"><summary>How it works</summary>
+            <div>Upload a frontal PA or AP chest X-ray. The model scores 14 findings independently.
+            Grad-CAM highlights areas that influenced the highest-scoring prediction.
+            It does not outline lesions. For education only. Not for clinical diagnosis.</div>
+          </details>
+          <span class="status {status}">{escape(message)}</span>
+        </header>
+        <h1 class="page-title">Chest X-ray review</h1>
+    """)
+    st.session_state.setdefault("scan_id", 0)
+    reset = st.empty()
+    uploaded = st.file_uploader(
+        "Upload a chest X-ray",
+        type=["png", "jpg", "jpeg"],
+        label_visibility="collapsed",
+        key=f"scan_{st.session_state.scan_id}",
+    )
+    if uploaded is not None:
+        reset.button("New X-ray", icon=":material/arrow_back:", on_click=reset_upload)
+        with st.spinner("Analyzing the X-ray…"):
+            result = request_prediction(uploaded)
+        if result is not None:
+            show_result(uploaded, result)
+
+
+if __name__ == "__main__":
+    main()
